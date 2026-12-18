@@ -1,0 +1,243 @@
+extends Node2D
+## Grid-based Baba-style cooking puzzle. Reads the tiles painted on the child
+## "Tiles" TileMapLayer (see cookie_tileset.tres) and turns them into game objects.
+## Emits `completed` when the cookie is served; Main decides what comes next.
+## Recipe: push butter, sugar, egg and flour into the blender -> dough pops out.
+## Push dough into the fire -> cookie pops out. Push the cookie into the customer.
+
+const TILE := 16
+const TEX := preload("res://assets/sprites/tileset.png")
+
+enum Kind { WALL, PLAYER, BUTTER, SUGAR, EGG, FLOUR, FIRE, BLENDER, CUSTOMER, DOUGH, COOKIE }
+
+const ATLAS := {
+	Kind.WALL: Vector2i(0, 0),
+	Kind.PLAYER: Vector2i(2, 0),
+	Kind.BUTTER: Vector2i(3, 0),
+	Kind.SUGAR: Vector2i(0, 1),
+	Kind.EGG: Vector2i(1, 1),
+	Kind.FLOUR: Vector2i(2, 1),
+	Kind.FIRE: Vector2i(3, 1),
+	Kind.BLENDER: Vector2i(0, 2),
+	Kind.CUSTOMER: Vector2i(1, 2),
+	Kind.DOUGH: Vector2i(2, 2),
+	Kind.COOKIE: Vector2i(3, 2),
+}
+const INGREDIENTS := [Kind.BUTTER, Kind.SUGAR, Kind.EGG, Kind.FLOUR]
+const PUSHABLE := [Kind.BUTTER, Kind.SUGAR, Kind.EGG, Kind.FLOUR, Kind.DOUGH, Kind.COOKIE]
+const KIND_NAMES := {Kind.BUTTER: "butter", Kind.SUGAR: "sugar", Kind.EGG: "egg", Kind.FLOUR: "flour"}
+const DIRS := {
+	"up": Vector2i.UP, "down": Vector2i.DOWN, "left": Vector2i.LEFT, "right": Vector2i.RIGHT,
+}
+## Where the blender drops its dough, first free cell wins.
+const SPAWN_ORDER: Array[Vector2i] = [Vector2i.DOWN, Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP]
+
+signal completed
+signal restart_requested
+signal failed
+
+class Entity extends Sprite2D:
+	var kind: int
+	var cell: Vector2i
+
+var grid: Dictionary = {}  # Vector2i -> Entity
+var player: Entity
+var blended: Array = []    # ingredient kinds currently inside the blender
+var won := false
+var is_failed := false
+var hud: Label
+var history: Array = []     # snapshots taken before each successful move
+var reserved := Vector2i(-9999, -9999)  # cell the player is stepping into
+
+@onready var tiles: TileMapLayer = $Tiles
+
+
+func _ready() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud = Label.new()
+	hud.position = Vector2(4, 2)
+	hud.add_theme_font_size_override("font_size", 16)
+	hud.add_theme_constant_override("outline_size", 3)
+	hud.add_theme_color_override("font_outline_color", Color.BLACK)
+	layer.add_child(hud)
+
+	var kind_by_atlas := {}
+	for k in ATLAS:
+		kind_by_atlas[ATLAS[k]] = k
+	for cell in tiles.get_used_cells():
+		var atlas := tiles.get_cell_atlas_coords(cell)
+		if kind_by_atlas.has(atlas):
+			var e := _spawn(kind_by_atlas[atlas], cell)
+			if e.kind == Kind.PLAYER:
+				player = e
+	tiles.clear()  # objects are sprites now
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if is_failed:
+		return  # frozen while Main plays the fail transition
+	if event.is_action_pressed("restart"):
+		restart_requested.emit()
+		return
+	if event.is_action_pressed("undo"):
+		undo()
+		return
+	if won:
+		return
+	for action in DIRS:
+		if event.is_action_pressed(action):
+			_try_move(DIRS[action])
+			get_viewport().set_input_as_handled()
+			return
+
+
+func _try_move(dir: Vector2i) -> void:
+	var target := player.cell + dir
+	reserved = target
+	var snap := _snapshot()
+	if _clear(target, dir):
+		history.append(snap)
+		_move(player, target)
+		if is_failed:
+			failed.emit()
+
+
+## Makes `cell` enterable by pushing/consuming whatever is in it. False if blocked.
+func _clear(cell: Vector2i, dir: Vector2i) -> bool:
+	var e: Entity = grid.get(cell)
+	if e == null:
+		return true
+	if not PUSHABLE.has(e.kind):
+		return false
+	var next := cell + dir
+	var dest: Entity = grid.get(next)
+	if dest != null and _interact(e, dest, dir):
+		return true
+	if not _clear(next, dir):
+		return false
+	_move(e, next)
+	return true
+
+
+## An item pushed into a station. True if the item was consumed.
+func _interact(item: Entity, station: Entity, dir: Vector2i) -> bool:
+	match station.kind:
+		Kind.FIRE:
+			# Customer right behind the fire: the dough is cooked and served in one push.
+			var beyond: Entity = grid.get(station.cell + dir)
+			if beyond != null and beyond.kind == Kind.CUSTOMER and item.kind in [Kind.DOUGH, Kind.COOKIE]:
+				_serve(item)
+				return true
+			if item.kind == Kind.DOUGH:
+				var order: Array[Vector2i] = [dir]
+				order.append_array(SPAWN_ORDER)
+				var spot = _free_spot(station.cell, order)
+				if spot == null:
+					return false
+				_remove(item)
+				_spawn(Kind.COOKIE, spot)
+				return true
+			if INGREDIENTS.has(item.kind):
+				_remove(item)  # raw ingredients burn
+				is_failed = true
+				return true
+			return false
+		Kind.BLENDER:
+			if not INGREDIENTS.has(item.kind) or blended.has(item.kind):
+				return false
+			var spot = null
+			if blended.size() == INGREDIENTS.size() - 1:
+				spot = _free_spot(station.cell, SPAWN_ORDER)
+				if spot == null:
+					return false
+			_remove(item)
+			blended.append(item.kind)
+			if spot != null:
+				blended.clear()
+				_spawn(Kind.DOUGH, spot)
+			return true
+		Kind.CUSTOMER:
+			if item.kind == Kind.COOKIE:
+				_serve(item)
+				return true
+			return false
+	return false
+
+
+func _serve(item: Entity) -> void:
+	_remove(item)
+	won = true
+	_say("Cookie served!")
+	completed.emit()
+
+
+func _free_spot(origin: Vector2i, dirs: Array[Vector2i]) -> Variant:
+	for d in dirs:
+		if not grid.has(origin + d) and origin + d != reserved:
+			return origin + d
+	return null
+
+
+func _spawn(kind: int, cell: Vector2i) -> Entity:
+	var e := Entity.new()
+	e.kind = kind
+	e.cell = cell
+	e.centered = false
+	var at := AtlasTexture.new()
+	at.atlas = TEX
+	at.region = Rect2(Vector2(ATLAS[kind]) * TILE, Vector2(TILE, TILE))
+	e.texture = at
+	e.position = Vector2(cell * TILE)
+	add_child(e)
+	grid[cell] = e
+	return e
+
+
+func _move(e: Entity, cell: Vector2i) -> void:
+	if grid.get(e.cell) == e:
+		grid.erase(e.cell)
+	e.cell = cell
+	grid[cell] = e
+	e.create_tween().tween_property(e, "position", Vector2(cell * TILE), 0.08)
+
+
+func _remove(e: Entity) -> void:
+	if grid.get(e.cell) == e:
+		grid.erase(e.cell)
+	e.queue_free()
+
+
+func _say(text: String) -> void:
+	hud.text = text
+
+
+func _snapshot() -> Dictionary:
+	var objects: Array = []
+	for e: Entity in grid.values():
+		if e.kind != Kind.WALL and e.kind != Kind.FIRE and e.kind != Kind.BLENDER and e.kind != Kind.CUSTOMER:
+			objects.append([e.kind, e.cell])
+	return {"objects": objects, "blended": blended.duplicate()}
+
+
+## Takes back the last move (not available once the level is won).
+func undo() -> void:
+	if won or history.is_empty():
+		return
+	var snap: Dictionary = history.pop_back()
+	for e: Entity in grid.values():
+		if e.kind != Kind.WALL and e.kind != Kind.FIRE and e.kind != Kind.BLENDER and e.kind != Kind.CUSTOMER:
+			remove_child(e)
+			e.queue_free()
+	var fixed := {}
+	for cell: Vector2i in grid:
+		var e: Entity = grid[cell]
+		if e.kind == Kind.WALL or e.kind == Kind.FIRE or e.kind == Kind.BLENDER or e.kind == Kind.CUSTOMER:
+			fixed[cell] = e
+	grid = fixed
+	for o in snap["objects"]:
+		var e := _spawn(o[0], o[1])
+		if e.kind == Kind.PLAYER:
+			player = e
+	blended = snap["blended"]
+	_say("")

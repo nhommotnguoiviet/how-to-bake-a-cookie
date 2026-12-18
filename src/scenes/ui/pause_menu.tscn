@@ -1,0 +1,105 @@
+[gd_scene format=3 uid="uid://m2pq0qcs10gc"]
+
+[ext_resource type="Script" path="res://src/scripts/pause_menu.gd" id="1_pause"]
+
+[node name="PauseMenu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_pause")
+
+[node name="Dim" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.035, 0.04, 0.08, 0.72)
+
+[node name="Frame" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Margin" type="MarginContainer" parent="Frame"]
+layout_mode = 2
+theme_override_constants/margin_left = 30
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 14
+
+[node name="Box" type="VBoxContainer" parent="Frame/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="TitleRow" type="HBoxContainer" parent="Frame/Margin/Box"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 8
+
+[node name="IconL" type="TextureRect" parent="Frame/Margin/Box/TitleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(24, 24)
+layout_mode = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="Frame/Margin/Box/TitleRow"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "PAUSED"
+
+[node name="IconR" type="TextureRect" parent="Frame/Margin/Box/TitleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(24, 24)
+layout_mode = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Subtitle" type="Label" parent="Frame/Margin/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "the dough can wait"
+horizontal_alignment = 1
+
+[node name="Resume" type="Button" parent="Frame/Margin/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Keep baking"
+
+[node name="Restart" type="Button" parent="Frame/Margin/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Start over"
+
+[node name="Levels" type="Button" parent="Frame/Margin/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Pick a recipe"
+
+[node name="Menu" type="Button" parent="Frame/Margin/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Leave kitchen"
+
+[node name="Cursor" type="TextureRect" parent="."]
+unique_name_in_owner = true
+mouse_filter = 2
+layout_mode = 0
+offset_right = 16.0
+offset_bottom = 16.0
+
+[connection signal="pressed" from="Frame/Margin/Box/Resume" to="." method="_on_resume_pressed"]
+[connection signal="pressed" from="Frame/Margin/Box/Restart" to="." method="_on_restart_pressed"]
+[connection signal="pressed" from="Frame/Margin/Box/Levels" to="." method="_on_levels_pressed"]
+[connection signal="pressed" from="Frame/Margin/Box/Menu" to="." method="_on_menu_pressed"]

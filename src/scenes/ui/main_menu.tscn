@@ -1,0 +1,77 @@
+[gd_scene format=3 uid="uid://dr7yn3smteper"]
+
+[ext_resource type="Script" uid="uid://blhlgd7djmtmw" path="res://src/scripts/main_menu.gd" id="1_rwhmm"]
+
+[node name="MainMenu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_rwhmm")
+
+[node name="Title" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 24.0
+offset_bottom = 100.0
+grow_horizontal = 2
+theme_override_constants/separation = -4
+
+[node name="Top" type="Label" parent="Title"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "HOW TO BAKE"
+horizontal_alignment = 1
+
+[node name="Bottom" type="Label" parent="Title"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "A COOKIE"
+horizontal_alignment = 1
+
+[node name="Buttons" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -70.0
+offset_top = 188.0
+offset_right = 70.0
+offset_bottom = 262.0
+grow_horizontal = 2
+theme_override_constants/separation = 8
+
+[node name="Start" type="Button" parent="Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Start baking"
+
+[node name="Quit" type="Button" parent="Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Quit"
+
+[node name="Cursor" type="TextureRect" parent="."]
+unique_name_in_owner = true
+mouse_filter = 2
+layout_mode = 0
+offset_right = 16.0
+offset_bottom = 16.0
+
+[node name="Fade" type="ColorRect" parent="."]
+unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0)
+mouse_filter = 2
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 1)
+
+[connection signal="pressed" from="Buttons/Start" to="." method="_on_start_pressed"]
+[connection signal="pressed" from="Buttons/Quit" to="." method="_on_quit_pressed"]
