@@ -21,7 +21,6 @@ void fragment() {
 """
 
 @onready var holder: Node2D = $LevelHolder
-@onready var message: Label = $UI/Message
 
 func _ready() -> void:
 	_build_iris()
@@ -40,7 +39,6 @@ func load_level(i: int) -> void:
 		level.queue_free()
 	index = i
 	level_done = false
-	message.text = ""
 	level = levels[i].instantiate()
 	level.completed.connect(_on_level_completed)
 	level.restart_requested.connect(func() -> void:
@@ -52,17 +50,27 @@ func load_level(i: int) -> void:
 func _on_level_completed() -> void:
 	level_done = true
 	GameState.mark_completed(index)
-	if index + 1 < levels.size():
-		message.text = "wow nice cookie"
-	else:
-		message.text = "no more ingredients"
+	_advance(1.3)
 
-func _input(event: InputEvent) -> void:
-	if level_done and event.is_action_pressed("ui_accept"):
-		if index + 1 < levels.size():
-			load_level(index + 1)
-		else:
-			get_tree().change_scene_to_file(GameState.LEVEL_SELECT)
+
+## Win: let the celebration play, close the iris on the player, then open the next
+## level (or go back to level select after the last one).
+func _advance(delay: float) -> void:
+	if iris_busy:
+		return
+	iris_busy = true
+	_aim_iris()
+	var tw := create_tween()
+	tw.tween_interval(delay)
+	tw.tween_method(_set_radius, 1.5, 0.0, 0.8)
+	if index + 1 >= levels.size():
+		tw.tween_callback(func() -> void: get_tree().change_scene_to_file(GameState.LEVEL_SELECT))
+		return
+	tw.tween_callback(func() -> void:
+		load_level(index + 1)
+		_aim_iris())
+	tw.tween_method(_set_radius, 0.0, 1.5, 0.8)
+	tw.tween_callback(func() -> void: iris_busy = false)
 
 
 func _build_iris() -> void:

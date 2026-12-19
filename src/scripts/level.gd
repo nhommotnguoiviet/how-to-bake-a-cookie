@@ -43,7 +43,6 @@ signal failed
 ## Gravity levels: pushable items fall straight down after every move, and the player
 ## can only push them sideways. Entering a station cell counts as one cell of a fall.
 @export var gravity := false
-@export var hint := ""
 
 class Entity extends Sprite2D:
 	var kind: int
@@ -55,7 +54,6 @@ var player: Entity
 var blended: Array = []    # ingredient kinds currently inside the blender
 var won := false
 var is_failed := false
-var hud: Label
 var history: Array = []     # snapshots taken before each successful move
 var reserved := Vector2i(-9999, -9999)  # cell the player is stepping into
 
@@ -63,15 +61,6 @@ var reserved := Vector2i(-9999, -9999)  # cell the player is stepping into
 
 
 func _ready() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	hud = Label.new()
-	hud.position = Vector2(4, 2)
-	hud.add_theme_font_size_override("font_size", 16)
-	hud.add_theme_constant_override("outline_size", 3)
-	hud.add_theme_color_override("font_outline_color", Color.BLACK)
-	layer.add_child(hud)
-
 	var kind_by_atlas := {}
 	for k in ATLAS:
 		kind_by_atlas[ATLAS[k]] = k
@@ -82,7 +71,6 @@ func _ready() -> void:
 			if e.kind == Kind.PLAYER:
 				player = e
 	tiles.clear()  # objects are sprites now
-	_say(hint)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -152,19 +140,31 @@ func _fall(e: Entity) -> bool:
 	var total := dist + (1 if into_station else 0)
 	if FRAGILE.has(e.kind) and total >= FRAGILE_FALL:
 		if dist > 0:
-			_move(e, cell, 0.05 * dist)
+			_fall_to(e, cell)
 		_break(e)
 		return true
 	if dist > 0:
-		_move(e, cell, 0.05 * dist)
+		_fall_to(e, cell)
 	if into_station and _interact(e, below, Vector2i.DOWN):
 		return true
 	return dist > 0
 
 
+## Animates a fall from e.cell down to `cell`, one grid cell per tween step.
+func _fall_to(e: Entity, cell: Vector2i) -> void:
+	var path: Array[Vector2i] = []
+	for y in range(e.cell.y + 1, cell.y + 1):
+		path.append(Vector2i(cell.x, y))
+	_move_through(e, path, 0.05)
+
+
 func _break(e: Entity) -> void:
-	_say("Cracked!")
 	is_failed = true
+	if e.kind == Kind.EGG:
+		_burst(e.cell, [Color("fff4d6"), Color("f2c230")], 14, 70.0)  # shell and yolk
+	else:
+		_burst(e.cell, [Color("c98a3d"), Color("8a5a24")], 14, 70.0)  # crumbs
+	_shake(2.5)
 	e.create_tween().tween_property(e, "modulate:a", 0.0, 0.2)
 	if grid.get(e.cell) == e:
 		grid.erase(e.cell)
@@ -209,6 +209,8 @@ func _interact(item: Entity, station: Entity, dir: Vector2i) -> bool:
 			if INGREDIENTS.has(item.kind):
 				_remove(item)  # raw ingredients burn
 				is_failed = true
+				_burst(station.cell, [Color("ff9a1f"), Color("e8341c"), Color("2a2a2a")], 18, 60.0)
+				_shake(2.0)
 				return true
 			return false
 		Kind.BLENDER:
@@ -236,8 +238,54 @@ func _interact(item: Entity, station: Entity, dir: Vector2i) -> bool:
 func _serve(item: Entity) -> void:
 	_remove(item)
 	won = true
-	_say("Cookie served!")
+	var gold := [Color("ffd23f"), Color("fff4d6"), Color("c98a3d")]
+	_burst(item.cell, gold, 30, 110.0)
+	_burst(item.cell, gold, 30, 60.0)
+	for e: Entity in grid.values():
+		if e.kind == Kind.CUSTOMER:  # customer flashes bright and hops
+			var tw := e.create_tween().set_parallel()
+			e.modulate = Color(2.2, 2.2, 1.6)
+			tw.tween_property(e, "modulate", Color.WHITE, 0.5)
+			var hop := e.create_tween()
+			hop.tween_property(e, "position:y", e.position.y - 5, 0.12)
+			hop.tween_property(e, "position:y", e.position.y, 0.12)
 	completed.emit()
+
+
+## One-shot puff of coloured squares at `cell`.
+func _burst(cell: Vector2i, colors: Array, amount: int, speed: float) -> void:
+	var p := CPUParticles2D.new()
+	p.position = Vector2(cell * TILE) + Vector2(TILE, TILE) / 2.0
+	p.z_index = 10
+	p.emitting = false
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.amount = amount
+	p.lifetime = 0.6
+	p.direction = Vector2.UP
+	p.spread = 180.0
+	p.gravity = Vector2(0, 220)
+	p.initial_velocity_min = speed * 0.4
+	p.initial_velocity_max = speed
+	p.scale_amount_min = 1.0
+	p.scale_amount_max = 2.5
+	var grad := Gradient.new()
+	grad.set_color(0, colors[0])
+	grad.set_color(1, colors[-1])
+	if colors.size() > 2:
+		grad.add_point(0.5, colors[1])
+	p.color_ramp = grad
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(1.0).timeout.connect(p.queue_free)
+
+
+## Rattles the whole level for a moment.
+func _shake(strength: float) -> void:
+	var tw := create_tween()
+	for i in 6:
+		tw.tween_property(self, "position", Vector2(randf_range(-1, 1), randf_range(-1, 1)) * strength * (1.0 - i / 6.0), 0.04)
+	tw.tween_property(self, "position", Vector2.ZERO, 0.04)
 
 
 func _free_spot(origin: Vector2i, dirs: Array[Vector2i]) -> Variant:
@@ -263,24 +311,27 @@ func _spawn(kind: int, cell: Vector2i) -> Entity:
 
 
 func _move(e: Entity, cell: Vector2i, duration := 0.08) -> void:
+	_move_through(e, [cell], duration)
+
+
+## Moves `e` to the last cell of `path` (logic is instant), animating it one cell at a
+## time so the sprite always heads for its next actual position.
+func _move_through(e: Entity, path: Array[Vector2i], step: float) -> void:
 	if grid.get(e.cell) == e:
 		grid.erase(e.cell)
-	e.cell = cell
-	grid[cell] = e
+	e.cell = path[-1]
+	grid[e.cell] = e
 	if e.tween:
 		e.tween.kill()  # a push followed by a fall must not fight over the sprite
 	e.tween = e.create_tween()
-	e.tween.tween_property(e, "position", Vector2(cell * TILE), duration)
+	for c in path:
+		e.tween.tween_property(e, "position", Vector2(c * TILE), step)
 
 
 func _remove(e: Entity) -> void:
 	if grid.get(e.cell) == e:
 		grid.erase(e.cell)
 	e.queue_free()
-
-
-func _say(text: String) -> void:
-	hud.text = text
 
 
 func _snapshot() -> Dictionary:
@@ -311,4 +362,3 @@ func undo() -> void:
 		if e.kind == Kind.PLAYER:
 			player = e
 	blended = snap["blended"]
-	_say(hint)
