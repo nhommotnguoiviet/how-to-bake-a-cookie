@@ -7,6 +7,8 @@
 [ext_resource type="PackedScene" path="res://src/scenes/game/levels/level_3.tscn" id="5_lv3"]
 [ext_resource type="PackedScene" path="res://src/scenes/game/levels/level_4.tscn" id="6_lv4"]
 [ext_resource type="PackedScene" path="res://src/scenes/game/levels/level_5.tscn" id="7_lv5"]
+[ext_resource type="PackedScene" path="res://src/scenes/game/levels/level_6.tscn" id="8_lv6"]
+[ext_resource type="PackedScene" path="res://src/scenes/game/levels/level_7.tscn" id="9_lv7"]
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_qrlfe"]
 texture = ExtResource("2_4v3vr")
@@ -28,7 +30,7 @@ sources/0 = SubResource("TileSetAtlasSource_qrlfe")
 
 [node name="Main" type="Node2D" unique_id=1988468837]
 script = ExtResource("1_fmq06")
-levels = Array[PackedScene]([ExtResource("3_lv1"), ExtResource("4_lv2"), ExtResource("5_lv3"), ExtResource("6_lv4"), ExtResource("7_lv5")])
+levels = Array[PackedScene]([ExtResource("3_lv1"), ExtResource("4_lv2"), ExtResource("5_lv3"), ExtResource("6_lv4"), ExtResource("7_lv5"), ExtResource("8_lv6"), ExtResource("9_lv7")])
 
 [node name="Camera" type="Camera2D" parent="." unique_id=2072863770]
 

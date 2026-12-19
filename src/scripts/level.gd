@@ -32,13 +32,23 @@ const DIRS := {
 ## Where the blender drops its dough, first free cell wins.
 const SPAWN_ORDER: Array[Vector2i] = [Vector2i.DOWN, Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP]
 
+## Items that break when they fall this many cells (or more) in one drop.
+const FRAGILE := [Kind.EGG, Kind.COOKIE]
+const FRAGILE_FALL := 3
+
 signal completed
 signal restart_requested
 signal failed
 
+## Gravity levels: pushable items fall straight down after every move, and the player
+## can only push them sideways. Entering a station cell counts as one cell of a fall.
+@export var gravity := false
+@export var hint := ""
+
 class Entity extends Sprite2D:
 	var kind: int
 	var cell: Vector2i
+	var tween: Tween
 
 var grid: Dictionary = {}  # Vector2i -> Entity
 var player: Entity
@@ -72,6 +82,7 @@ func _ready() -> void:
 			if e.kind == Kind.PLAYER:
 				player = e
 	tiles.clear()  # objects are sprites now
+	_say(hint)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -94,13 +105,70 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _try_move(dir: Vector2i) -> void:
 	var target := player.cell + dir
+	if gravity and dir.y != 0:
+		var blocker: Entity = grid.get(target)
+		if blocker != null and PUSHABLE.has(blocker.kind):
+			return  # items only move sideways; up/down they just fall
 	reserved = target
 	var snap := _snapshot()
 	if _clear(target, dir):
 		history.append(snap)
 		_move(player, target)
+		reserved = Vector2i(-9999, -9999)
+		if gravity:
+			_settle()
 		if is_failed:
 			failed.emit()
+	reserved = Vector2i(-9999, -9999)
+
+
+## Drops every loose item until it rests on something. Bottom items go first, and the
+## whole pass repeats until nothing moves, so stacks and chain reactions resolve.
+func _settle() -> void:
+	var changed := true
+	while changed:
+		changed = false
+		var items: Array = []
+		for e: Entity in grid.values():
+			if PUSHABLE.has(e.kind):
+				items.append(e)
+		items.sort_custom(func(a: Entity, b: Entity) -> bool: return a.cell.y > b.cell.y)
+		for e: Entity in items:
+			if e.is_queued_for_deletion() or grid.get(e.cell) != e:
+				continue
+			if _fall(e):
+				changed = true
+
+
+## Makes one item fall as far as it can. True if anything changed.
+func _fall(e: Entity) -> bool:
+	var dist := 0
+	var cell := e.cell
+	while not grid.has(cell + Vector2i.DOWN):
+		cell += Vector2i.DOWN
+		dist += 1
+	var below: Entity = grid.get(cell + Vector2i.DOWN)
+	var into_station: bool = below != null and below.kind != Kind.WALL and not PUSHABLE.has(below.kind) and below.kind != Kind.PLAYER
+	var total := dist + (1 if into_station else 0)
+	if FRAGILE.has(e.kind) and total >= FRAGILE_FALL:
+		if dist > 0:
+			_move(e, cell, 0.05 * dist)
+		_break(e)
+		return true
+	if dist > 0:
+		_move(e, cell, 0.05 * dist)
+	if into_station and _interact(e, below, Vector2i.DOWN):
+		return true
+	return dist > 0
+
+
+func _break(e: Entity) -> void:
+	_say("Cracked!")
+	is_failed = true
+	e.create_tween().tween_property(e, "modulate:a", 0.0, 0.2)
+	if grid.get(e.cell) == e:
+		grid.erase(e.cell)
+	e.queue_free()
 
 
 ## Makes `cell` enterable by pushing/consuming whatever is in it. False if blocked.
@@ -194,12 +262,15 @@ func _spawn(kind: int, cell: Vector2i) -> Entity:
 	return e
 
 
-func _move(e: Entity, cell: Vector2i) -> void:
+func _move(e: Entity, cell: Vector2i, duration := 0.08) -> void:
 	if grid.get(e.cell) == e:
 		grid.erase(e.cell)
 	e.cell = cell
 	grid[cell] = e
-	e.create_tween().tween_property(e, "position", Vector2(cell * TILE), 0.08)
+	if e.tween:
+		e.tween.kill()  # a push followed by a fall must not fight over the sprite
+	e.tween = e.create_tween()
+	e.tween.tween_property(e, "position", Vector2(cell * TILE), duration)
 
 
 func _remove(e: Entity) -> void:
@@ -240,4 +311,4 @@ func undo() -> void:
 		if e.kind == Kind.PLAYER:
 			player = e
 	blended = snap["blended"]
-	_say("")
+	_say(hint)
