@@ -8,7 +8,7 @@ extends Node2D
 const TILE := 16
 const TEX := preload("res://assets/sprites/tileset.png")
 
-enum Kind { WALL, PLAYER, BUTTER, SUGAR, EGG, FLOUR, FIRE, BLENDER, CUSTOMER, DOUGH, COOKIE }
+enum Kind { WALL, PLAYER, BUTTER, SUGAR, EGG, FLOUR, FIRE, BLENDER, CUSTOMER, DOUGH, COOKIE, BELT_RIGHT, BELT_LEFT }
 
 const ATLAS := {
 	Kind.WALL: Vector2i(0, 0),
@@ -22,7 +22,14 @@ const ATLAS := {
 	Kind.CUSTOMER: Vector2i(1, 2),
 	Kind.DOUGH: Vector2i(2, 2),
 	Kind.COOKIE: Vector2i(3, 2),
+	Kind.BELT_RIGHT: Vector2i(0, 3),
+	Kind.BELT_LEFT: Vector2i(1, 3),
 }
+## Never move or get pushed; kept as-is when undoing.
+const FIXED := [Kind.WALL, Kind.FIRE, Kind.BLENDER, Kind.CUSTOMER, Kind.BELT_RIGHT, Kind.BELT_LEFT]
+## Belts are solid floor that slides whatever rests on them one cell per move.
+const BELT_DIRS := {Kind.BELT_RIGHT: Vector2i.RIGHT, Kind.BELT_LEFT: Vector2i.LEFT}
+const STATIONS := [Kind.FIRE, Kind.BLENDER, Kind.CUSTOMER]
 const INGREDIENTS := [Kind.BUTTER, Kind.SUGAR, Kind.EGG, Kind.FLOUR]
 const PUSHABLE := [Kind.BUTTER, Kind.SUGAR, Kind.EGG, Kind.FLOUR, Kind.DOUGH, Kind.COOKIE]
 const KIND_NAMES := {Kind.BUTTER: "butter", Kind.SUGAR: "sugar", Kind.EGG: "egg", Kind.FLOUR: "flour"}
@@ -102,9 +109,12 @@ func _try_move(dir: Vector2i) -> void:
 	if _clear(target, dir):
 		history.append(snap)
 		_move(player, target)
+		Audio.sfx("move", randf_range(0.95, 1.1))
 		reserved = Vector2i(-9999, -9999)
 		if gravity:
 			_settle()
+			if _run_belts():
+				_settle()
 		if is_failed:
 			failed.emit()
 	reserved = Vector2i(-9999, -9999)
@@ -128,6 +138,33 @@ func _settle() -> void:
 				changed = true
 
 
+## Belts slide every item resting on them one cell. Front items go first so a line of
+## items moves together. True if anything moved.
+func _run_belts() -> bool:
+	var riders: Array = []
+	for e: Entity in grid.values():
+		if not PUSHABLE.has(e.kind):
+			continue
+		var under: Entity = grid.get(e.cell + Vector2i.DOWN)
+		if under != null and BELT_DIRS.has(under.kind):
+			riders.append([e, BELT_DIRS[under.kind]])
+	riders.sort_custom(func(a: Array, b: Array) -> bool: return a[0].cell.x * a[1].x > b[0].cell.x * b[1].x)
+	var moved := false
+	for r in riders:
+		var e: Entity = r[0]
+		var dir: Vector2i = r[1]
+		if e.is_queued_for_deletion() or grid.get(e.cell) != e:
+			continue
+		var target := e.cell + dir
+		var occupant: Entity = grid.get(target)
+		if occupant == null:
+			_move(e, target, 0.12)
+			moved = true
+		elif STATIONS.has(occupant.kind) and _interact(e, occupant, dir):
+			moved = true
+	return moved
+
+
 ## Makes one item fall as far as it can. True if anything changed.
 func _fall(e: Entity) -> bool:
 	var dist := 0
@@ -136,7 +173,7 @@ func _fall(e: Entity) -> bool:
 		cell += Vector2i.DOWN
 		dist += 1
 	var below: Entity = grid.get(cell + Vector2i.DOWN)
-	var into_station: bool = below != null and below.kind != Kind.WALL and not PUSHABLE.has(below.kind) and below.kind != Kind.PLAYER
+	var into_station: bool = below != null and STATIONS.has(below.kind)
 	var total := dist + (1 if into_station else 0)
 	if FRAGILE.has(e.kind) and total >= FRAGILE_FALL:
 		if dist > 0:
@@ -152,6 +189,7 @@ func _fall(e: Entity) -> bool:
 
 ## Animates a fall from e.cell down to `cell`, one grid cell per tween step.
 func _fall_to(e: Entity, cell: Vector2i) -> void:
+	Audio.sfx("fall")
 	var path: Array[Vector2i] = []
 	for y in range(e.cell.y + 1, cell.y + 1):
 		path.append(Vector2i(cell.x, y))
@@ -160,6 +198,7 @@ func _fall_to(e: Entity, cell: Vector2i) -> void:
 
 func _break(e: Entity) -> void:
 	is_failed = true
+	Audio.sfx("break")
 	if e.kind == Kind.EGG:
 		_burst(e.cell, [Color("fff4d6"), Color("f2c230")], 14, 70.0)  # shell and yolk
 	else:
@@ -184,6 +223,7 @@ func _clear(cell: Vector2i, dir: Vector2i) -> bool:
 		return true
 	if not _clear(next, dir):
 		return false
+	Audio.sfx("push")
 	_move(e, next)
 	return true
 
@@ -204,11 +244,13 @@ func _interact(item: Entity, station: Entity, dir: Vector2i) -> bool:
 				if spot == null:
 					return false
 				_remove(item)
+				Audio.sfx("cook")
 				_spawn(Kind.COOKIE, spot)
 				return true
 			if INGREDIENTS.has(item.kind):
 				_remove(item)  # raw ingredients burn
 				is_failed = true
+				Audio.sfx("burn")
 				_burst(station.cell, [Color("ff9a1f"), Color("e8341c"), Color("2a2a2a")], 18, 60.0)
 				_shake(2.0)
 				return true
@@ -222,9 +264,11 @@ func _interact(item: Entity, station: Entity, dir: Vector2i) -> bool:
 				if spot == null:
 					return false
 			_remove(item)
+			Audio.sfx("blend")
 			blended.append(item.kind)
 			if spot != null:
 				blended.clear()
+				Audio.sfx("cook")
 				_spawn(Kind.DOUGH, spot)
 			return true
 		Kind.CUSTOMER:
@@ -236,6 +280,7 @@ func _interact(item: Entity, station: Entity, dir: Vector2i) -> bool:
 
 
 func _serve(item: Entity) -> void:
+	Audio.sfx("win")
 	_remove(item)
 	won = true
 	var gold := [Color("ffd23f"), Color("fff4d6"), Color("c98a3d")]
@@ -337,7 +382,7 @@ func _remove(e: Entity) -> void:
 func _snapshot() -> Dictionary:
 	var objects: Array = []
 	for e: Entity in grid.values():
-		if e.kind != Kind.WALL and e.kind != Kind.FIRE and e.kind != Kind.BLENDER and e.kind != Kind.CUSTOMER:
+		if not FIXED.has(e.kind):
 			objects.append([e.kind, e.cell])
 	return {"objects": objects, "blended": blended.duplicate()}
 
@@ -347,14 +392,15 @@ func undo() -> void:
 	if won or history.is_empty():
 		return
 	var snap: Dictionary = history.pop_back()
+	Audio.sfx("undo")
 	for e: Entity in grid.values():
-		if e.kind != Kind.WALL and e.kind != Kind.FIRE and e.kind != Kind.BLENDER and e.kind != Kind.CUSTOMER:
+		if not FIXED.has(e.kind):
 			remove_child(e)
 			e.queue_free()
 	var fixed := {}
 	for cell: Vector2i in grid:
 		var e: Entity = grid[cell]
-		if e.kind == Kind.WALL or e.kind == Kind.FIRE or e.kind == Kind.BLENDER or e.kind == Kind.CUSTOMER:
+		if FIXED.has(e.kind):
 			fixed[cell] = e
 	grid = fixed
 	for o in snap["objects"]:

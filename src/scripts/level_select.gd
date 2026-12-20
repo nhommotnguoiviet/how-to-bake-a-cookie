@@ -16,6 +16,7 @@ var level_buttons: Array[Button] = []
 
 
 func _ready() -> void:
+	Audio.music("menu")
 	%Title.add_theme_font_size_override("font_size", 24)
 	%Title.add_theme_color_override("font_color", UIStyle.GOLD)
 	%Title.add_theme_color_override("font_outline_color", UIStyle.RED)

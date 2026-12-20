@@ -24,6 +24,7 @@ void fragment() {
 
 func _ready() -> void:
 	_build_iris()
+	Audio.music("game")
 	var pause_menu: Control = preload("res://src/scenes/ui/pause_menu.tscn").instantiate()
 	$UI.add_child(pause_menu)
 	pause_menu.restart_pressed.connect(func() -> void:
@@ -99,6 +100,7 @@ func _aim_iris() -> void:
 
 ## Fail: freeze (the level ignores input), iris closes on the player, restart, iris opens.
 func _on_level_failed() -> void:
+	Audio.sfx("fail")
 	iris_busy = true
 	_aim_iris()
 	var tw := create_tween()

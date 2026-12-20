@@ -22,6 +22,7 @@ var strip: Array[Sprite2D] = []
 
 
 func _ready() -> void:
+	Audio.music("menu")
 	# Title
 	%Top.add_theme_font_size_override("font_size", 24)
 	%Top.add_theme_color_override("font_color", UIStyle.GOLD)
